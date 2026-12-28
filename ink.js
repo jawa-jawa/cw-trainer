@@ -9,5 +9,15 @@ function directed(a,b){let sum=0;for(const p of a){let m=Infinity;for(const q of
 function dist(a,b){return (directed(a.p,b.p)+directed(b.p,a.p))/2+Math.min(2,Math.abs(a.aspect-b.aspect))*.025;}
 const base=Object.fromEntries(Object.entries(shapes).map(([k,v])=>[k,v.map(s=>features(parse(s)))]));
 function recognize(strokes,allowed,custom={}){const f=features(strokes);if(!f)return [];if(f.size<5&&allowed.includes('.'))return [{char:'.',distance:0},...([...allowed].filter(c=>c!=='.').slice(0,2).map(char=>({char,distance:1})))];return [...allowed].map(char=>{let candidates=[...(base[char]||[]),...(custom[char]||[]).map(features).filter(Boolean)];let distance=Math.min(...candidates.map(t=>dist(f,t)));if(char==='.'&&f.size>=5)distance+=.5;return {char,distance};}).sort((a,b)=>a.distance-b.distance).slice(0,3);}
-root.Ink={recognize,parse,shapes};if(typeof module!=='undefined')module.exports=root.Ink;
+// Group strokes by their horizontal footprint. No predefined cells or target answers.
+function segment(strokes){
+ const bounds=st=>{let x0=Infinity,x1=-Infinity,y0=Infinity,y1=-Infinity;for(const [x,y] of st){x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y);}return {x0,x1,y0,y1};};
+ const items=strokes.filter(st=>st.length).map((st,i)=>({st,i,...bounds(st)})).sort((a,b)=>a.x0-b.x0||a.i-b.i);if(!items.length)return [];
+ const heights=items.map(s=>s.y1-s.y0).filter(h=>h>5).sort((a,b)=>a-b),h=heights.length?heights[Math.floor(heights.length/2)]:20;
+ const gap=Math.max(1,Math.min(4,h*.055));const groups=[];
+ for(const item of items){const g=groups.at(-1);if(g&&item.x0<=g.x1+gap){g.x1=Math.max(g.x1,item.x1);g.items.push(item);}else groups.push({x1:item.x1,items:[item]});}
+ return groups.map(g=>g.items.sort((a,b)=>a.i-b.i).map(i=>i.st));
+}
+function recognizeLine(strokes,allowed,custom={}){return segment(strokes).map(st=>{const candidates=recognize(st,allowed,custom),first=candidates[0];return {strokes:st,char:first?.char||'',candidates,uncertain:!first||first.distance>.17||!!(candidates[1]&&candidates[1].distance-first.distance<.025)};});}
+root.Ink={recognize,parse,shapes,segment,recognizeLine};if(typeof module!=='undefined')module.exports=root.Ink;
 })(typeof window==='undefined'?globalThis:window);

@@ -1,1 +1,8 @@
 const assert=require('node:assert/strict'),cw=require('./core'),ink=require('./ink');assert.equal(cw.order.length,41);assert.equal(new Set(cw.order).size,41);assert.equal(cw.order.slice(0,5),'KMURE');assert.ok([...cw.order].every(c=>cw.codes[c]));const s={lesson:1,wpm:20,effective:10,seconds:60,group:5,extra:1};assert.ok(cw.generate(s).every(g=>/^[KM]{5}$/.test(g)));assert.equal(cw.grade('K M M K','K M K').errors,1);assert.equal(cw.grade('K M M K','K M M K').score,100);assert.equal(cw.grade('K','KM').score,0);const t=cw.timing({wpm:20,effective:20});assert.ok(Math.abs(t.d-t.gap)<1e-8);assert.equal(cw.timeline(['PARIS','PARIS'],{wpm:20,effective:10,extra:1}).tones.filter(x=>x[0]<6).length,14);for(const c of 'KMURESNAPT')assert.equal(ink.recognize(ink.parse(ink.shapes[c][0]),cw.order)[0].char,c);console.log('Core tests passed');
+// Free-line recognition, including a multi-stroke K and skipped characters.
+const line=(text)=>[...text].flatMap((ch,i)=>ink.parse(ink.shapes[ch][0]).map(st=>st.map(([x,y])=>[x*4+i*60+10,y*4+10])));
+assert.equal(ink.recognizeLine(line('KMMKM'),'KM').map(x=>x.char).join(''),'KMMKM');
+assert.equal(ink.recognizeLine(line('KM'),'KM').map(x=>x.char).join(''),'KM');
+assert.equal(ink.recognizeLine([],'KM').length,0);
+const missing=cw.gradeGroups(['KMMKM','MMKKM','KKMMM'],['KM','','KKMMM']);assert.equal(missing.errors,8);assert.equal(missing.correct,7);assert.equal(missing.rows.filter(r=>r.group===3&&r.type==='ok').length,5);assert.equal(cw.gradeGroups(['KMMKM','MMKKM'],['KMMKM','MMKKM']).score,100);
+console.log('Free handwriting and group scoring tests passed');
