@@ -35,3 +35,22 @@ const lowerBank={};for(const sample of ink.learningSamples(lowerSeg,'KMU',true))
 assert.deepEqual(Object.keys(lowerBank),['K','M','U']);
 assert.equal(cw.gradeGroups(['KMU'],'kmu').score,100);
 console.log('Lowercase recognition and learning tests passed');
+
+// Strike-through and scribble cancellation are chronological, reversible and never training samples.
+const at=(ch,x)=>ink.parse((ink.lowercase[ch]||ink.shapes[ch])[0]).map(st=>st.map(([a,b])=>[a*4+x+10,b*4+10]));
+const original=[...at('K',0),...at('M',70),...at('U',140)];
+const horizontal=[[75,30],[125,30]],zigzag=[[75,20],[125,25],[75,32],[125,39],[75,45]];
+const answer=(st)=>ink.recognizeLine(st,'KMU').map(s=>s.char).join('');
+for(const mark of [horizontal,[[125,30],[75,30]],[[80,30],[120,30]],zigzag,[[90,8],[90,52],[100,8],[100,52],[110,8]]]){
+ const st=[...original,mark],r=ink.filterCancellations(st);assert.equal(r.count,1);assert.equal(answer(st),'KU');assert.equal(r.removed.has(mark),true);assert.equal(r.removed.has(original[2]),true);assert.equal(answer(st.slice(0,-1)),'KMU');
+ const samples=ink.learningSamples(ink.recognizeLine(st,'KMU'),'KU',true);assert.deepEqual(samples.map(s=>s.ch),['K','U']);assert.ok(samples.every(s=>!s.strokes.includes(mark)&&!s.strokes.includes(original[2])));
+}
+assert.equal(answer([...original,horizontal,...at('M',70)]),'KMU');
+assert.equal(answer([...original,horizontal,zigzag]),'KU');
+assert.equal(answer([...original,[[5,30],[130,30]]]),'U');
+assert.equal(answer([...at('k',0),...at('m',70),...at('u',140),[[75,34],[125,34]]]),'KU');
+assert.equal(answer([...at('K',0),[[5,30],[55,30]]]),'');
+assert.equal(cw.gradeGroups(['KMU'],[answer([...original,horizontal])]).errors,1);
+// Every existing built-in uppercase, lowercase, numeric and punctuation pattern must survive intact.
+for(const [ch,variants] of Object.entries(ink.shapes))for(const v of variants){const st=ink.parse(v).map(s=>s.map(([a,b])=>[a*4+10,b*4+10]));assert.equal(ink.filterCancellations(st).count,0,`${ch}: ${v}`);}
+console.log('Cancellation, undo, rewrite, grading, and learning tests passed');

@@ -54,9 +54,55 @@ function segment(strokes){
  for(const item of items){const g=groups.at(-1);if(g&&item.x0<=g.x1+gap){g.x1=Math.max(g.x1,item.x1);g.items.push(item);}else groups.push({x1:item.x1,items:[item]});}
  return groups.map(g=>g.items.sort((a,b)=>a.i-b.i).map(i=>i.st));
 }
-function recognizeLine(strokes,allowed,custom={},automatic={}){const raw=segment(strokes);const rank=st=>recognize(st,allowed,custom,automatic);const bounds=st=>{const pts=st.flat();return {l:Math.min(...pts.map(p=>p[0])),r:Math.max(...pts.map(p=>p[0])),t:Math.min(...pts.map(p=>p[1])),b:Math.max(...pts.map(p=>p[1]))};};
+// Replay strokes in input order: a cancellation can only affect earlier ink.
+function strokeBounds(strokes){let l=Infinity,r=-Infinity,t=Infinity,b=-Infinity;for(const st of strokes)for(const [x,y] of st){l=Math.min(l,x);r=Math.max(r,x);t=Math.min(t,y);b=Math.max(b,y);}return {l,r,t,b,w:r-l,h:b-t};}
+function pathLength(st){let n=0;for(let i=1;i<st.length;i++)n+=Math.hypot(st[i][0]-st[i-1][0],st[i][1]-st[i-1][1]);return n;}
+function cancellationKind(st,group){
+ const q=strokeBounds(group),p=strokeBounds([st]),h=q.h,w=q.w;
+ if(st.length<2||h<6)return null;
+ const width=Math.max(w,h*.22),cx=(q.l+q.r)/2,cy=(q.t+q.b)/2;
+ if(p.r<cx-width*.2||p.l>cx+width*.2||p.b<q.t+h*.15||p.t>q.b-h*.15)return null;
+ const len=pathLength(st),a=st[0],z=st.at(-1),dx=Math.abs(z[0]-a[0]),dy=Math.abs(z[1]-a[1]);
+ // Straight strike: crosses the middle of a previously written glyph.
+ if(dx>=Math.max(width*.83,h*.36)&&dy<=dx*.30&&p.h<=Math.max(2,dx*.32)&&len<=dx*1.27){
+  const f=(cx-a[0])/(z[0]-a[0]),y=a[1]+f*(z[1]-a[1]);
+  if(f>=0&&f<=1&&y>=q.t+h*.25&&y<=q.b-h*.25){
+   const margin=Math.max(.8,h*.045),over=p.l<=q.l-margin&&p.r>=q.r+margin;
+   const covers=p.l<=q.l+w*.12&&p.r>=q.r-w*.12;
+   if(over&&w>=h*.22)return 'line';
+   if(over&&dx>=h*1.1)return 'line'; // narrow I/l: require a clear, long strike
+   if(covers&&w>=h*.35){
+    // Short strikes across a complete K/M/U are useful in early Koch lessons.
+    // Do not confuse normal crossbars (A, H, E, F, t, f, 4, etc.) with erasures.
+    const old=recognize(group,'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,=/?')[0];
+    const joined=recognize([...group,st],'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,=/?')[0];
+    if(old&&'KMU'.includes(old.char)&&old.distance<.075&&(!joined||joined.char===old.char||joined.distance>old.distance+.025))return 'line';
+   }
+  }
+ }
+ // Scribble: at least three substantial alternating traversals through the glyph.
+ // Count traversals in both axes, permitting diagonal and vertical zigzags.
+ if(len<Math.max(h*2.0,width*2.4))return null;
+ function traversals(axis,lo,hi,otherLo,otherHi){let side=0,count=0;for(let i=0;i<st.length;i++){
+   const a=st[Math.max(0,i-1)],b=st[i],n=Math.max(1,Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/Math.max(1,h*.12)));
+   for(let k=1;k<=n;k++){const v=a[axis]+(b[axis]-a[axis])*k/n,o=a[1-axis]+(b[1-axis]-a[1-axis])*k/n;if(o<otherLo||o>otherHi)continue;const next=v<=lo?-1:v>=hi?1:0;if(next){if(side&&next!==side)count++;side=next;}}
+  }return count;}
+ const horizontal=traversals(0,cx-width*.30,cx+width*.30,q.t-h*.12,q.b+h*.12);
+ const vertical=traversals(1,cy-h*.28,cy+h*.28,q.l-width*.25,q.r+width*.25);
+ if((horizontal>=3&&p.w>=width*.72)||(vertical>=3&&p.h>=h*.65))return 'scribble';
+ return null;
+}
+function filterCancellations(strokes){let active=[],regions=[],removed=new Set(),count=0;
+ for(const st of strokes){if(!st.length)continue;const hits=segment(active).filter(group=>cancellationKind(st,group));
+  if(hits.length){for(const group of hits){regions.push(group);for(const old of group)removed.add(old);count++;}active=active.filter(old=>!removed.has(old));removed.add(st);}
+  else if(regions.some(group=>{const q=strokeBounds(group);return !active.some(ink=>{const b=strokeBounds([ink]);return b.r>=q.l&&b.l<=q.r&&b.b>=q.t&&b.t<=q.b;})&&cancellationKind(st,group);})){removed.add(st);} // extra strike on already cancelled ink
+  else active.push(st);
+ }
+ return {active,removed,count};
+}
+function recognizeLine(strokes,allowed,custom={},automatic={},filtered=null){const raw=segment((filtered||filterCancellations(strokes)).active);const rank=st=>recognize(st,allowed,custom,automatic);const bounds=st=>{const pts=st.flat();return {l:Math.min(...pts.map(p=>p[0])),r:Math.max(...pts.map(p=>p[0])),t:Math.min(...pts.map(p=>p[1])),b:Math.max(...pts.map(p=>p[1]))};};
 // Rejoin detached strokes only if the combined shape is substantially better, and has a plausible letter width.
 const merged=[];for(let i=0;i<raw.length;i++){let st=raw[i];if(i+1<raw.length){const next=raw[i+1],a=bounds(st),b=bounds(next),h=Math.max(a.b,b.b)-Math.min(a.t,b.t),w=Math.max(a.r,b.r)-Math.min(a.l,b.l);if(h>8&&b.l-a.r<h*.23&&w<h*1.10){const x=rank(st)[0],y=rank(next)[0],z=rank([...st,...next])[0];if(z&&x&&y&&z.distance<.12&&z.distance+.035<(x.distance+y.distance)/2){st=[...st,...next];i++;}}}merged.push(st);}
 return merged.map(st=>{const candidates=rank(st),first=candidates[0],margin=candidates[1]?candidates[1].distance-first.distance:1;const trusted=recognize(st,allowed,custom,{}),tr=trusted[0],tm=trusted[1]?trusted[1].distance-tr.distance:1;return {strokes:st,char:first?.char||'',candidates,uncertain:!first||first.distance>.15||margin<.025,confident:!!first&&tr?.char===first.char&&tr.distance<.075&&tm>.045&&margin>.035};});}
-root.Ink={recognize,parse,shapes,lowercase,segment,recognizeLine,addSample,learningSamples,compact};if(typeof module!=='undefined')module.exports=root.Ink;
+root.Ink={recognize,parse,shapes,lowercase,segment,filterCancellations,recognizeLine,addSample,learningSamples,compact};if(typeof module!=='undefined')module.exports=root.Ink;
 })(typeof window==='undefined'?globalThis:window);
