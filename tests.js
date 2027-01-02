@@ -54,3 +54,24 @@ assert.equal(cw.gradeGroups(['KMU'],[answer([...original,horizontal])]).errors,1
 // Every existing built-in uppercase, lowercase, numeric and punctuation pattern must survive intact.
 for(const [ch,variants] of Object.entries(ink.shapes))for(const v of variants){const st=ink.parse(v).map(s=>s.map(([a,b])=>[a*4+10,b*4+10]));assert.equal(ink.filterCancellations(st).count,0,`${ch}: ${v}`);}
 console.log('Cancellation, undo, rewrite, grading, and learning tests passed');
+
+// Regression: real lowercase t crossbars commonly extend past both sides of the stem.
+const tCases=[
+ [[[50,10],[50,42],[54,49],[61,48]],[[29,26],[73,26]]],
+ [[[50,10],[50,50]],[[28,30],[72,30]]],
+ [[[50,10],[49,41],[53,50],[62,48]],[[25,24],[77,27]]],
+];
+const alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+for(const strokes of tCases){
+ for(const written of [strokes,[strokes[0],[...strokes[1]].reverse()],[strokes[1],strokes[0]]]){
+  assert.equal(ink.filterCancellations(written).count,0);
+  assert.equal(ink.recognizeLine(written,alphabet).map(s=>s.char).join(''),'T');
+ }
+ for(const mark of [[[15,30],[85,30]],[[18,20],[83,25],[18,32],[83,39],[18,45]]]){
+  const erased=[...strokes,mark];assert.equal(ink.filterCancellations(erased).count,1);assert.equal(ink.recognizeLine(erased,alphabet).length,0);
+  assert.equal(ink.recognizeLine(erased.slice(0,-1),alphabet)[0].char,'T');
+ }
+}
+assert.equal(ink.filterCancellations([[[50,10],[50,50]],[[10,30],[90,30]]]).count,1);
+assert.equal(ink.recognizeLine([...at('K',-60),...tCases[0],...at('M',140)],alphabet).map(s=>s.char).join(''),'KTM');
+console.log('Extended lowercase t crossbar regression tests passed');

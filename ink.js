@@ -24,7 +24,7 @@ const lowercase={
  q:['8,3 5,2 2,3 0,5 0,7 2,9 5,9 8,7 8,3 8,14','8,3 5,2 2,3 0,5 0,7 2,9 5,9 8,7|8,3 8,14'],
  r:['0,10 0,3 0,6 2,3 4,2 7,3','0,3 0,10|0,6 2,3 5,2 7,3'],
  s:['8,3 5,2 2,3 1,5 6,7 8,8 6,10 3,10 0,9'],
- t:['4,0 4,8 5,10 8,9|0,4 8,4','3,0 3,9 5,10|0,4 7,4'],
+ t:['4,0 4,8 5,10 8,9|0,4 8,4','3,0 3,9 5,10|0,4 7,4','5,0 5,10|0,4 10,4','5,0 5,10|1,5 9,5','5,0 5,8 6,10 8,10|-1,4 11,4','5,0 4,8 5,10 7,10|0,3 10,4'],
  u:['0,3 0,7 1,9 4,10 7,8 7,3 7,10','0,3 0,7 2,10 5,10 8,7 8,3|8,3 8,10'],
  v:['0,3 4,10 8,3'],
  w:['0,3 2,10 5,5 8,10 10,3'],
@@ -67,6 +67,15 @@ function cancellationKind(st,group){
  if(dx>=Math.max(width*.83,h*.36)&&dy<=dx*.30&&p.h<=Math.max(2,dx*.32)&&len<=dx*1.27){
   const f=(cx-a[0])/(z[0]-a[0]),y=a[1]+f*(z[1]-a[1]);
   if(f>=0&&f<=1&&y>=q.t+h*.25&&y<=q.b-h*.25){
+   // A narrow unfinished stem plus a normal-sized crossbar is ambiguous:
+   // prefer writing t/f (or a straight cross) over erasing it. A second
+   // crossbar on a completed glyph or an intentionally long strike still
+   // uses the normal cancellation rules. This must precede the overhang test.
+   if(group.length===1&&w<=h*.68&&dx<=h*1.35&&y<=q.t+h*.66){
+    const stem=group[0],first=stem[0],last=stem.at(-1);
+    const verticalSpan=Math.abs(last[1]-first[1]);
+    if(verticalSpan>=h*.70&&pathLength(stem)<=h*1.75)return null;
+   }
    const margin=Math.max(.8,h*.045),over=p.l<=q.l-margin&&p.r>=q.r+margin;
    const covers=p.l<=q.l+w*.12&&p.r>=q.r-w*.12;
    if(over&&w>=h*.22)return 'line';
