@@ -33,14 +33,38 @@ const lowercase={
  z:['0,3 8,3 0,10 8,10']
 };
 for(const [letter,variants] of Object.entries(lowercase))shapes[letter.toUpperCase()].push(...variants);
+// Additional freehand styles (class labels are case-insensitive).
+const extraShapes={
+ E:['0,4 1,6 4,6 7,4 8,1 6,0 4,1 2,4 0,8 0,10 3,10 9,8','0,5 4,5 7,3 8,1 6,0 3,2 1,5 0,8 2,10 6,10 9,8','0,6 5,6 8,4 7,2 4,1 1,3 0,6 1,9 4,10 8,9'],
+ S:['9,0 5,1 2,3 1,5 5,6 8,7 9,8 8,9 4,10 0,11','10,0 7,1 2,4 0,5 6,6 9,7 10,8 8,9 3,10'],
+ M:['0,3 0,1 1,0 3,1 4,5 4,10 4,6 6,3 8,2 10,3 11,5 11,8 11,5 13,2 16,2 18,4 19,7 20,8','0,0 1,8 2,10 3,5 5,2 7,2 9,4 9,9 9,5 11,2 13,2 15,4 16,9','0,10 0,1 1,5 3,1 5,1 7,4 7,10 7,5 10,1 12,1 14,4 14,10'],
+ N:['0,0 0,6 1,10 2,9 4,2 5,0 6,0 8,3 9,7 10,10 11,10','0,10 0,1 1,4 3,1 5,0 7,2 8,6 8,10'],
+ U:['0,0 0,7 2,10 4,10 7,7 8,0 8,10','0,0 1,7 3,10 5,10 8,7 9,0'],
+ R:['0,10 0,0 1,5 3,1 5,0 8,1','0,0 0,10|0,5 3,1 6,1 8,2'],
+ A:['8,1 4,0 1,2 0,5 1,8 4,9 7,6 8,1 8,7 10,9'],
+ G:['8,1 4,0 1,2 0,5 2,8 5,8 8,5 8,1 8,10 6,13 2,13 0,12'],
+ T:['4,0 4,8 5,10 7,10|0,3 8,3'],
+ K:['0,0 0,10|7,3 1,6 8,10'],
+};
+for(const [c,variants] of Object.entries(extraShapes))shapes[c].push(...variants);
 function parse(s){return s.split('|').map(st=>st.split(' ').map(p=>p.split(',').map(Number)));}
-function features(strokes){let pts=strokes.flat();if(!pts.length)return null;let xs=pts.map(p=>p[0]),ys=pts.map(p=>p[1]),minX=Math.min(...xs),minY=Math.min(...ys),w=Math.max(...xs)-minX,h=Math.max(...ys)-minY,extent=Math.max(w,h,.001),samples=[];for(const st of strokes){if(!st.length)continue;const norm=p=>[(p[0]-minX)/extent+(1-w/extent)/2,(p[1]-minY)/extent+(1-h/extent)/2];samples.push(norm(st[0]));for(let j=1;j<st.length;j++){const a=norm(st[j-1]),b=norm(st[j]),n=Math.max(1,Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])*30));for(let k=1;k<=n;k++)samples.push([a[0]+(b[0]-a[0])*k/n,a[1]+(b[1]-a[1])*k/n]);}}const bins=new Map();for(const p of samples)bins.set(Math.round(p[0]*32)+','+Math.round(p[1]*32),p);return {p:[...bins.values()],aspect:Math.log((w+.04*extent)/(h+.04*extent)),size:extent,strokes:strokes.length};}
-function directed(a,b){let sum=0;for(const p of a){let m=Infinity;for(const q of b){const d=(p[0]-q[0])**2+(p[1]-q[1])**2;if(d<m)m=d;}sum+=Math.sqrt(m);}return sum/a.length;}
-function dist(a,b){return (directed(a.p,b.p)+directed(b.p,a.p))/2+Math.min(2,Math.abs(a.aspect-b.aspect))*.025;}
+// Uniform arc-length samples retain trajectory, independently of pointer event rate.
+function resample(st,n=12){if(st.length<2)return Array.from({length:n},()=>st[0]);let cum=[0];for(let i=1;i<st.length;i++)cum.push(cum[i-1]+Math.hypot(st[i][0]-st[i-1][0],st[i][1]-st[i-1][1]));const total=cum.at(-1);if(!total)return Array.from({length:n},()=>st[0]);let j=1;return Array.from({length:n},(_,i)=>{const d=total*i/(n-1);while(j<cum.length-1&&cum[j]<d)j++;const r=(d-cum[j-1])/Math.max(1e-9,cum[j]-cum[j-1]);return [st[j-1][0]+(st[j][0]-st[j-1][0])*r,st[j-1][1]+(st[j][1]-st[j-1][1])*r];});}
+function features(strokes){const valid=strokes.filter(s=>s.length);let pts=valid.flat();if(!pts.length)return null;let xs=pts.map(p=>p[0]),ys=pts.map(p=>p[1]),minX=Math.min(...xs),minY=Math.min(...ys),w=Math.max(...xs)-minX,h=Math.max(...ys)-minY,extent=Math.max(w,h,.001),samples=[];const norm=p=>[(p[0]-minX)/extent+(1-w/extent)/2,(p[1]-minY)/extent+(1-h/extent)/2];const paths=valid.map(st=>st.map(norm));for(const st of paths){samples.push(st[0]);for(let j=1;j<st.length;j++){const a=st[j-1],b=st[j],n=Math.max(1,Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])*30));for(let k=1;k<=n;k++)samples.push([a[0]+(b[0]-a[0])*k/n,a[1]+(b[1]-a[1])*k/n]);}}const bins=new Map();for(const p of samples)bins.set(Math.round(p[0]*32)+','+Math.round(p[1]*32),p);return {p:[...bins.values()],aspect:Math.log((w+.04*extent)/(h+.04*extent)),size:extent,strokes:valid.length,trace:paths.map(st=>resample(st))};}
+function directed(a,b){let sum=0;for(const p of a){let m=Infinity;for(const q of b){const dx=p[0]-q[0],dy=p[1]-q[1],d=dx*dx+dy*dy;if(d<m)m=d;}sum+=Math.sqrt(m);}return sum/a.length;}
+function tracePair(a,b){let f=0,r=0;for(let i=0;i<a.length;i++){const p=a[i],q=b[i],z=b[b.length-1-i];f+=Math.hypot(p[0]-q[0],p[1]-q[1]);r+=Math.hypot(p[0]-z[0],p[1]-z[1]);}return Math.min(f,r)/a.length;}
+function traceDistance(a,b){const n=a.length;if(n!==b.length||n>4)return 0;const matrix=a.map(p=>b.map(q=>tracePair(p,q)));let best=Infinity;function visit(i,used,cost){if(cost>=best)return;if(i===n){best=cost;return;}for(let j=0;j<n;j++)if(!(used&(1<<j)))visit(i+1,used|(1<<j),cost+matrix[i][j]);}visit(0,0,0);return best/n;}
+function dist(a,b){return (directed(a.p,b.p)+directed(b.p,a.p))/2+Math.min(2,Math.abs(a.aspect-b.aspect))*.018+traceDistance(a.trace,b.trace)*.16+Math.min(2,Math.abs(a.strokes-b.strokes))*.008;}
 const base=Object.fromEntries(Object.entries(shapes).map(([k,v])=>[k,v.map(s=>features(parse(s)))]));
 const featureCache=new WeakMap();
 function cached(st){if(!featureCache.has(st))featureCache.set(st,features(st));return featureCache.get(st);}
-function recognize(strokes,allowed,custom={},automatic={}){const f=features(strokes);if(!f)return [];if(f.size<5&&allowed.includes('.'))return [{char:'.',distance:0,trusted:0},...([...allowed].filter(c=>c!=='.').slice(0,2).map(char=>({char,distance:1,trusted:1})))];return [...allowed].map(char=>{const builtin=Math.min(...(base[char]||[]).map(t=>dist(f,t)));const personal=Math.min(...(custom[char]||[]).map(cached).filter(Boolean).map(t=>dist(f,t)));const auto=Math.min(...(automatic[char]||[]).map(cached).filter(Boolean).map(t=>dist(f,t)));const trusted=Math.min(builtin,personal*.80+.002);let distance=Math.min(trusted,auto+.012);if(char==='.'&&f.size>=5)distance+=.5;return {char,distance,trusted};}).sort((a,b)=>a.distance-b.distance).slice(0,3);}
+// Refine close matches with moderate width/slant normalization. Penalize deformation
+// to preserve naturally narrow vs wide glyph distinctions. Never use the sent answer.
+const variants=[[.78,0],[1.28,0],[1,-.20],[1,.20],[.84,-.17],[.84,.17],[1.18,-.17],[1.18,.17]];
+function recognize(strokes,allowed,custom={},automatic={}){const f=features(strokes);if(!f)return [];if(f.size<5&&allowed.includes('.'))return [{char:'.',distance:0,trusted:0},...([...allowed].filter(c=>c!=='.').slice(0,2).map(char=>({char,distance:1,trusted:1})))];const rows=[...new Set(allowed)].map(char=>{const pool=[...(base[char]||[]).map(t=>({t,kind:0})),...(custom[char]||[]).map(cached).filter(Boolean).map(t=>({t,kind:1})),...(automatic[char]||[]).map(cached).filter(Boolean).map(t=>({t,kind:2}))];const matches=pool.map(x=>({...x,d:dist(f,x.t)}));const score=(d,kind)=>kind===1?Math.max(0,d*.76-.012):kind===2?d+.018:d;const best=kind=>Math.min(Infinity,...matches.filter(x=>x.kind===kind).map(x=>x.d));const builtin=best(0),personal=best(1),auto=best(2);let trusted=Math.min(builtin,score(personal,1)),distance=Math.min(trusted,score(auto,2));if(char==='.'&&f.size>=5){distance+=.5;trusted+=.5;}return {char,distance,trusted,matches,score,personal};}).sort((a,b)=>a.distance-b.distance||a.personal-b.personal);
+ const transformed=variants.map(([sx,sk])=>features(strokes.map(st=>st.map(([x,y])=>[x*sx+y*sk,y]))));
+ for(const row of rows.slice(0,Math.min(6,rows.length))){if(row.char==='.')continue;const byKind=[0,1,2].flatMap(kind=>row.matches.filter(x=>x.kind===kind).sort((a,b)=>a.d-b.d).slice(0,kind===0?3:2));for(const m of byKind){let best=m.d;for(let i=0;i<transformed.length;i++){const [sx,sk]=variants[i],penalty=.009+.018*Math.abs(Math.log(sx))+.018*Math.abs(sk);best=Math.min(best,dist(transformed[i],m.t)+penalty);}const v=row.score(best,m.kind);row.distance=Math.min(row.distance,v);if(m.kind!==2)row.trusted=Math.min(row.trusted,v);}}
+ return rows.sort((a,b)=>a.distance-b.distance||a.personal-b.personal).slice(0,3).map(({char,distance,trusted})=>({char,distance,trusted}));}
 // Compact each stroke without depending on the original number of sampled events.
 function compact(strokes){return strokes.filter(st=>st.length).map(st=>{if(st.length===1)return [st[0].map(v=>Math.round(v*10)/10)];let cum=[0];for(let i=1;i<st.length;i++)cum.push(cum[i-1]+Math.hypot(st[i][0]-st[i-1][0],st[i][1]-st[i-1][1]));const total=cum.at(-1),count=Math.min(36,Math.max(2,Math.ceil(total/2)+1));if(!total)return [st[0].map(v=>Math.round(v*10)/10)];let j=1;return Array.from({length:count},(_,i)=>{const t=total*i/(count-1);while(j<cum.length-1&&cum[j]<t)j++;const ratio=(t-cum[j-1])/Math.max(.00001,cum[j]-cum[j-1]);return st[j-1].map((v,k)=>Math.round((v+(st[j][k]-v)*ratio)*10)/10);});});}
 function addSample(bank,ch,strokes,limit=32){const st=compact(strokes),f=features(st);if(!f||!shapes[ch])return null;const list=bank[ch]||[];if(list.some(x=>{const z=cached(x);return z&&dist(f,z)<.003;}))return null;bank[ch]=[...list,st].slice(-limit);return st;}
@@ -109,9 +133,18 @@ function filterCancellations(strokes){let active=[],regions=[],removed=new Set()
  }
  return {active,removed,count};
 }
-function recognizeLine(strokes,allowed,custom={},automatic={},filtered=null){const raw=segment((filtered||filterCancellations(strokes)).active);const rank=st=>recognize(st,allowed,custom,automatic);const bounds=st=>{const pts=st.flat();return {l:Math.min(...pts.map(p=>p[0])),r:Math.max(...pts.map(p=>p[0])),t:Math.min(...pts.map(p=>p[1])),b:Math.max(...pts.map(p=>p[1]))};};
-// Rejoin detached strokes only if the combined shape is substantially better, and has a plausible letter width.
-const merged=[];for(let i=0;i<raw.length;i++){let st=raw[i];if(i+1<raw.length){const next=raw[i+1],a=bounds(st),b=bounds(next),h=Math.max(a.b,b.b)-Math.min(a.t,b.t),w=Math.max(a.r,b.r)-Math.min(a.l,b.l);if(h>8&&b.l-a.r<h*.23&&w<h*1.10){const x=rank(st)[0],y=rank(next)[0],z=rank([...st,...next])[0];if(z&&x&&y&&z.distance<.12&&z.distance+.035<(x.distance+y.distance)/2){st=[...st,...next];i++;}}}merged.push(st);}
-return merged.map(st=>{const candidates=rank(st),first=candidates[0],margin=candidates[1]?candidates[1].distance-first.distance:1;const trusted=recognize(st,allowed,custom,{}),tr=trusted[0],tm=trusted[1]?trusted[1].distance-tr.distance:1;return {strokes:st,char:first?.char||'',candidates,uncertain:!first||first.distance>.15||margin<.025,confident:!!first&&tr?.char===first.char&&tr.distance<.075&&tm>.045&&margin>.035};});}
+function recognizeLine(strokes,allowed,custom={},automatic={},filtered=null){
+ const raw=segment((filtered||filterCancellations(strokes)).active),memo=new WeakMap(),hasAuto=Object.values(automatic).some(a=>a.length);
+ const rank=st=>{if(!memo.has(st))memo.set(st,recognize(st,allowed,custom,automatic));return memo.get(st);};
+ const bounds=st=>strokeBounds(st);
+ // Recover two neighboring letters whose horizontal footprints overlap slightly.
+ // Never split a single connected pen stroke or a well recognized glyph; no target
+ // group size or expected answer is consulted. Preserve original stroke identity.
+ function separate(st,depth=0){const full=rank(st)[0];if(depth>=3||st.length<2||st.length>12||!full||full.distance<.045)return [st];const b=bounds(st),h=b.h;if(h<8||b.w<h*.85)return [st];const ordered=st.map((ink,i)=>({ink,i,...bounds([ink])})).sort((a,b)=>(a.l+a.r)-(b.l+b.r));let best=null;for(let i=1;i<ordered.length;i++){const a=ordered.slice(0,i),b=ordered.slice(i),left=a.map(x=>x.ink),right=b.map(x=>x.ink),x=bounds(left),y=bounds(right),over=x.r-y.l,centers=(y.l+y.r-x.l-x.r)/2;if(centers<h*.36||over>h*.20||Math.min(x.h,y.h)<h*.44)continue;const l=rank(left)[0],r=rank(right)[0];if(!l||!r||Math.max(l.distance,r.distance)>.095)continue;const score=(l.distance+r.distance)/2+.040;if(score<full.distance&&(!best||score<best.score)){best={score,left:a.sort((u,v)=>u.i-v.i).map(x=>x.ink),right:b.sort((u,v)=>u.i-v.i).map(x=>x.ink)};}}
+ return best?[...separate(best.left,depth+1),...separate(best.right,depth+1)]:[st];}
+ const pieces=raw.flatMap(st=>separate(st));
+ // Rejoin detached strokes only if the combined shape is substantially better.
+ const merged=[];for(let i=0;i<pieces.length;i++){let st=pieces[i];if(i+1<pieces.length){const next=pieces[i+1],a=bounds(st),b=bounds(next),h=Math.max(a.b,b.b)-Math.min(a.t,b.t),w=Math.max(a.r,b.r)-Math.min(a.l,b.l);if(h>8&&b.l-a.r<h*.23&&w<h*1.10){const x=rank(st)[0],y=rank(next)[0],z=rank([...st,...next])[0];if(z&&x&&y&&z.distance<.12&&z.distance+.035<(x.distance+y.distance)/2){st=[...st,...next];i++;}}}merged.push(st);}
+ return merged.map(st=>{const candidates=rank(st),first=candidates[0],margin=candidates[1]?candidates[1].distance-first.distance:1;const trusted=hasAuto?recognize(st,allowed,custom,{}):candidates,tr=trusted[0],tm=trusted[1]?trusted[1].distance-tr.distance:1;return {strokes:st,char:first?.char||'',candidates,uncertain:!first||first.distance>.13||margin<.025,confident:!!first&&tr?.char===first.char&&tr.distance<.075&&tm>.045&&margin>.035};});}
 root.Ink={recognize,parse,shapes,lowercase,segment,filterCancellations,recognizeLine,addSample,learningSamples,compact};if(typeof module!=='undefined')module.exports=root.Ink;
 })(typeof window==='undefined'?globalThis:window);
